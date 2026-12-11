@@ -152,9 +152,7 @@ class TestListado:
         entorno.cliente.post(f"/servicios/{primero['id']}/salida", headers=cabeceras)
 
         activos = entorno.cliente.get("/servicios?estado=activo", headers=cabeceras).json()
-        finalizados = entorno.cliente.get(
-            "/servicios?estado=finalizado", headers=cabeceras
-        ).json()
+        finalizados = entorno.cliente.get("/servicios?estado=finalizado", headers=cabeceras).json()
         assert [s["placa"] for s in activos] == ["M-111AAA"]
         assert [s["placa"] for s in finalizados] == ["P-123ABC"]
         assert len(entorno.cliente.get("/servicios", headers=cabeceras).json()) == 2

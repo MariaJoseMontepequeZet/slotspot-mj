@@ -56,13 +56,9 @@ def ingreso(datos: IngresoEntrada, conexion: ConexionBD, usuario: UsuarioActual)
 def editar(
     servicio_id: int, datos: ServicioCambio, conexion: ConexionBD, usuario: UsuarioActual
 ) -> dict:
-    return actualizar_servicio(
-        conexion, servicio_id, datos.placa, datos.tipo_codigo, usuario["id"]
-    )
+    return actualizar_servicio(conexion, servicio_id, datos.placa, datos.tipo_codigo, usuario["id"])
 
 
 @router.post("/servicios/{servicio_id}/salida", response_model=ServicioSalida)
 def salida(servicio_id: int, conexion: ConexionBD, usuario: UsuarioActual) -> dict:
     return registrar_salida(conexion, servicio_id, usuario["id"])
-
-

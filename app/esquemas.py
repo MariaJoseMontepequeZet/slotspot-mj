@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, EmailStr, Field, StringConstraints
 
 Nombre = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -33,13 +33,17 @@ class UsuarioSalida(BaseModel):
     activo: bool
 
 
+def _normalizar(valor: object) -> object:
+    """Quita espacios y pasa a mayúsculas antes de revisar el formato."""
+    return valor.strip().upper() if isinstance(valor, str) else valor
+
+
 Placa = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]-[0-9]{3}[A-Z]{3}$"),
+    BeforeValidator(_normalizar),
+    StringConstraints(pattern=r"^[A-Z]-[0-9]{3}[A-Z]{3}$"),
 ]
-CodigoTipo = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]{3}$")
-]
+CodigoTipo = Annotated[str, BeforeValidator(_normalizar), StringConstraints(pattern=r"^[A-Z]{3}$")]
 
 
 class CambioPassword(BaseModel):

@@ -51,7 +51,6 @@ def usuario_actual(usuario: UsuarioActual) -> dict:
     return usuario
 
 
-
 @router.post("/password", status_code=204)
 def cambiar_password(
     datos: CambioPassword,
