@@ -9,7 +9,7 @@ API del sistema de administracion de parqueadero SlotSpot MJ. El frontend vive e
 
 ## Estado actual
 
-La API ya tiene autenticacion: contrasenas cifradas con Argon2id, sesiones con tokens JWT y un formato de error uniforme. La aplicacion web todavia no la usa (se conecta en una etapa posterior).
+La API tiene autenticacion (contrasenas cifradas con Argon2id, sesiones con tokens JWT y un formato de error uniforme) y la operacion del parqueo: tipos de vehiculo, slots, ingresos, ediciones y salidas con cobro. La aplicacion web la usa en modo normal; la demo sigue funcionando solo en el navegador.
 
 | Metodo | Ruta | Acceso | Descripcion |
 |--------|------|--------|-------------|
@@ -19,6 +19,20 @@ La API ya tiene autenticacion: contrasenas cifradas con Argon2id, sesiones con t
 | GET | `/auth/yo` | Sesion | Devuelve el usuario de la sesion |
 | POST | `/usuarios` | Administrador | Crea un usuario con rol `admin` u `operador` |
 | GET | `/usuarios` | Administrador | Lista los usuarios, sin datos secretos |
+| POST | `/auth/password` | Sesion | Cambia la contrasena propia; pide la actual y usa los mismos limites que el login |
+| GET | `/tipos` | Sesion | Tipos de vehiculo activos con prefijo y tarifa por hora |
+| GET | `/slots` | Sesion | Los slots del parqueo |
+| GET | `/servicios` | Sesion | Servicios, filtrables por `estado` (`activo`/`finalizado`), `desde` y `hasta` |
+| GET | `/servicios/{id}` | Sesion | Un servicio con su pago, si lo tiene |
+| POST | `/servicios` | Sesion | Registra un ingreso: `placa`, `tipo_codigo` y `slot` |
+| PATCH | `/servicios/{id}` | Sesion | Corrige `placa` y `tipo_codigo` de un servicio activo |
+| POST | `/servicios/{id}/salida` | Sesion | Cierra el servicio y registra el pago en una sola transaccion |
+
+### Cobro
+
+Al dar salida, la API toma la hora del servidor de base de datos, cobra cada fraccion de hora como hora completa (minimo una) con la tarifa vigente del tipo, y guarda el pago junto con el cierre del servicio en una sola transaccion. El navegador no envia horas ni montos. Cada ingreso, edicion y salida queda en `auditoria` con el usuario que la hizo.
+
+Los conflictos (slot ocupado, placa ya estacionada, servicio ya cobrado) responden `409` con `detalle.motivo`; un prefijo de placa que no corresponde al tipo, un tipo inexistente o un slot inexistente responden `422`.
 
 En el servidor, Caddy publica la API bajo `/api/*` y quita ese prefijo, por lo que desde el navegador las rutas son `/api/salud`, `/api/auth/login`, etc.
 
@@ -83,10 +97,12 @@ slotspot-mj/
 │   ├── seguridad.py            # Argon2id y tokens JWT
 │   ├── esquemas.py             # Modelos de entrada y salida
 │   ├── repositorio.py          # Consultas SQL de usuarios
+│   ├── parqueo.py              # Consultas SQL de servicios y pagos
 │   ├── dependencias.py         # Sesion actual y control de rol
 │   ├── cli.py                  # Linea de comandos (crear-admin)
 │   └── routers/
-│       ├── auth.py             # /auth/login y /auth/yo
+│       ├── auth.py             # /auth/login, /auth/yo y /auth/password
+│       ├── parqueo.py          # /tipos, /slots y /servicios
 │       └── usuarios.py         # /usuarios
 ├── db/
 │   ├── schema.sql              # Tablas, restricciones, indices y triggers
@@ -108,6 +124,7 @@ slotspot-mj/
 │   ├── test_seguridad.py       # Hash y tokens, sin base de datos
 │   ├── test_auth.py            # Inicio de sesion y sesion actual
 │   ├── test_usuarios.py        # Alta, validacion y lista de usuarios
+│   ├── test_parqueo.py         # Ingresos, ediciones, salidas, cobro y cambio de contrasena
 │   ├── test_errores.py         # Formato de errores, CORS y documentacion
 │   ├── test_cli.py             # Comando crear-admin
 │   ├── test_caddyfile.py       # Politica de seguridad y rutas del Caddyfile
