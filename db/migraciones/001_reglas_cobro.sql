@@ -126,4 +126,7 @@ CREATE TRIGGER pagos_completar_sin_reglas
     BEFORE INSERT ON pagos
     FOR EACH ROW EXECUTE FUNCTION completar_pago_sin_reglas();
 
-GRANT SELECT, UPDATE ON configuracion_cobro TO :"rol";
+-- El rol de la API puede no existir todavia si la API aun entra con el usuario dueno de la
+-- base, que ya tiene todos los permisos. En ese caso crear_rol_app.sh los da al crearlo.
+SELECT format('GRANT SELECT, UPDATE ON configuracion_cobro TO %I', :'rol')
+WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'rol') \gexec
