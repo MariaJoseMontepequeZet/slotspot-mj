@@ -2,7 +2,8 @@
 
 Las reglas del negocio las vigila la base de datos (placa y slot unicos mientras el
 servicio esta activo, prefijo de la placa, servicio finalizado inmutable y total del
-pago). Aqui se traducen esas violaciones a errores claros para la aplicacion web.
+pago segun las reglas de cobro). Aqui se traducen esas violaciones a errores claros
+para la aplicacion web.
 """
 
 from datetime import datetime
@@ -24,20 +25,43 @@ class DatosInvalidos(ErrorApp):
 _SERVICIO = """
     SELECT s.id, s.placa, t.codigo AS tipo_codigo, t.nombre AS tipo,
            CASE WHEN s.estado = 'activo' THEN s.slot_numero END AS slot,
-           s.estado, s.entrada, s.salida, p.horas, p.tarifa_hora, p.total
+           s.estado, s.entrada, s.salida, p.horas, p.tarifa_hora, p.total,
+           p.minutos, p.cargo_boleto_perdido
     FROM servicios s
     JOIN tipos_vehiculo t ON t.id = s.tipo_id
     LEFT JOIN pagos p ON p.servicio_id = s.id
 """
 
-# Horas cobradas: cualquier fraccion cuenta como hora completa y el minimo es una hora.
-_HORAS = "GREATEST(1, CEIL(EXTRACT(EPOCH FROM (s.salida - s.entrada)) / 3600))::integer"
+
+def _cobro(fin: str) -> str:
+    """Consulta que calcula el cobro de un servicio con las reglas vigentes.
+
+    `fin` es la expresion SQL del momento de salida. Cada minuto iniciado cuenta como
+    minuto completo, y el total lo calcula calcular_total en la base de datos, la misma
+    funcion que vigila el CHECK de pagos. Recibe dos parametros: boleto_perdido y el id.
+    """
+    return f"""
+        SELECT x.*, GREATEST(1, (x.minutos + 59) / 60) AS horas,
+               calcular_total(x.minutos, x.tarifa_hora, x.gracia_minutos, x.fraccion_minutos,
+                              x.tope_diario, x.cargo_boleto_perdido) AS total
+        FROM (
+            SELECT s.id AS servicio_id,
+                   GREATEST(0, CEIL(EXTRACT(EPOCH FROM ({fin} - s.entrada)) / 60))::integer
+                       AS minutos,
+                   t.tarifa_hora, t.tope_diario, c.gracia_minutos, c.fraccion_minutos,
+                   CASE WHEN %s THEN c.cargo_boleto_perdido ELSE 0::numeric(10, 2) END AS cargo_boleto_perdido
+            FROM servicios s
+            JOIN tipos_vehiculo t ON t.id = s.tipo_id
+            CROSS JOIN configuracion_cobro c
+            WHERE s.id = %s
+        ) x
+    """
 
 
 def listar_tipos(conexion: Connection) -> list[dict[str, Any]]:
     return conexion.execute(
         """
-        SELECT id, codigo, nombre, prefijo_placa, tarifa_hora
+        SELECT id, codigo, nombre, prefijo_placa, tarifa_hora, tope_diario
         FROM tipos_vehiculo WHERE activo ORDER BY id
         """
     ).fetchall()
@@ -100,15 +124,20 @@ def _placa_activa(conexion: Connection, placa: str, excepto: int | None = None) 
         )
 
 
-def _auditar(
-    conexion: Connection, usuario_id: int, accion: str, entidad_id: int, detalle: dict
+def auditar(
+    conexion: Connection,
+    usuario_id: int,
+    accion: str,
+    entidad_id: int | None,
+    detalle: dict,
+    entidad: str = "servicios",
 ) -> None:
     conexion.execute(
         """
         INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, detalle)
-        VALUES (%s, %s, 'servicios', %s, %s)
+        VALUES (%s, %s, %s, %s, %s)
         """,
-        (usuario_id, accion, entidad_id, Jsonb(detalle)),
+        (usuario_id, accion, entidad, entidad_id, Jsonb(detalle)),
     )
 
 
@@ -142,7 +171,7 @@ def registrar_ingreso(
             """,
             (placa, tipo["id"], slot, usuario_id),
         ).fetchone()
-        _auditar(conexion, usuario_id, "ingreso", fila["id"], {"placa": placa, "slot": slot})
+        auditar(conexion, usuario_id, "ingreso", fila["id"], {"placa": placa, "slot": slot})
         conexion.commit()
     except UniqueViolation as error:
         # Dos ingresos simultaneos: la base de datos rechaza el segundo.
@@ -179,7 +208,7 @@ def actualizar_servicio(
             "UPDATE servicios SET placa = %s, tipo_id = %s WHERE id = %s",
             (placa, tipo["id"], servicio_id),
         )
-        _auditar(conexion, usuario_id, "edicion", servicio_id, {"placa": placa})
+        auditar(conexion, usuario_id, "edicion", servicio_id, {"placa": placa})
         conexion.commit()
     except UniqueViolation as error:
         conexion.rollback()
@@ -190,11 +219,28 @@ def actualizar_servicio(
     return buscar_servicio(conexion, servicio_id)
 
 
-def registrar_salida(conexion: Connection, servicio_id: int, usuario_id: int) -> dict[str, Any]:
+def cotizar_salida(
+    conexion: Connection, servicio_id: int, boleto_perdido: bool = False
+) -> dict[str, Any]:
+    """Lo que se cobraria si el vehiculo saliera ahora, sin cerrar el servicio."""
+    fila = conexion.execute("SELECT estado FROM servicios WHERE id = %s", (servicio_id,)).fetchone()
+    if fila is None:
+        raise NoEncontrado("El servicio no existe.")
+    if fila["estado"] != "activo":
+        raise Conflicto(
+            "El servicio ya está finalizado.", detalle={"motivo": "servicio_finalizado"}
+        )
+    return conexion.execute(_cobro("now()"), (boleto_perdido, servicio_id)).fetchone()
+
+
+def registrar_salida(
+    conexion: Connection, servicio_id: int, usuario_id: int, boleto_perdido: bool = False
+) -> dict[str, Any]:
     """Finaliza el servicio y registra su pago en una sola transaccion.
 
-    La hora de salida y el cobro se calculan en el servidor, con la tarifa vigente del
-    tipo, para que el total no dependa del reloj ni de los datos del navegador.
+    La hora de salida y el cobro se calculan en el servidor, con la tarifa y las reglas
+    vigentes, para que el total no dependa del reloj ni de los datos del navegador. El
+    pago guarda las reglas con que se calculo.
     """
     try:
         _servicio_activo_bloqueado(conexion, servicio_id)
@@ -204,21 +250,20 @@ def registrar_salida(conexion: Connection, servicio_id: int, usuario_id: int) ->
         )
         pago = conexion.execute(
             f"""
-            INSERT INTO pagos (servicio_id, horas, tarifa_hora, total, registrado_por)
-            SELECT s.id, {_HORAS}, t.tarifa_hora, round({_HORAS} * t.tarifa_hora, 2), %s
-            FROM servicios s JOIN tipos_vehiculo t ON t.id = s.tipo_id
-            WHERE s.id = %s
-            RETURNING horas, total
+            INSERT INTO pagos (servicio_id, minutos, horas, tarifa_hora, gracia_minutos,
+                               fraccion_minutos, tope_diario, cargo_boleto_perdido, total,
+                               registrado_por)
+            SELECT servicio_id, minutos, horas, tarifa_hora, gracia_minutos,
+                   fraccion_minutos, tope_diario, cargo_boleto_perdido, total, %s
+            FROM ({_cobro("s.salida")}) cobro
+            RETURNING minutos, horas, total, cargo_boleto_perdido
             """,
-            (usuario_id, servicio_id),
+            (usuario_id, boleto_perdido, servicio_id),
         ).fetchone()
-        _auditar(
-            conexion,
-            usuario_id,
-            "salida",
-            servicio_id,
-            {"horas": pago["horas"], "total": str(pago["total"])},
-        )
+        detalle = {"minutos": pago["minutos"], "horas": pago["horas"], "total": str(pago["total"])}
+        if boleto_perdido:
+            detalle["boleto_perdido"] = str(pago["cargo_boleto_perdido"])
+        auditar(conexion, usuario_id, "salida", servicio_id, detalle)
         conexion.commit()
     except CheckViolation as error:
         conexion.rollback()

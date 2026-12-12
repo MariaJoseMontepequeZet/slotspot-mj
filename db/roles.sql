@@ -22,6 +22,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"rol";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"rol";
 
 GRANT SELECT ON roles TO :"rol";
+GRANT SELECT, UPDATE ON configuracion_cobro TO :"rol";
 GRANT SELECT, INSERT, UPDATE ON usuarios TO :"rol";
 GRANT SELECT, INSERT, UPDATE ON tipos_vehiculo TO :"rol";
 GRANT SELECT, UPDATE ON slots TO :"rol";

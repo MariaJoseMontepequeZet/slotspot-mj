@@ -20,17 +20,30 @@ La API tiene autenticacion (contrasenas cifradas con Argon2id, sesiones con toke
 | POST | `/usuarios` | Administrador | Crea un usuario con rol `admin` u `operador` |
 | GET | `/usuarios` | Administrador | Lista los usuarios, sin datos secretos |
 | POST | `/auth/password` | Sesion | Cambia la contrasena propia; pide la actual y usa los mismos limites que el login |
-| GET | `/tipos` | Sesion | Tipos de vehiculo activos con prefijo y tarifa por hora |
+| GET | `/tipos` | Sesion | Tipos de vehiculo activos con prefijo, tarifa por hora y tope diario |
+| PUT | `/tipos/{codigo}/tarifa` | Administrador | Cambia `tarifa_hora` y `tope_diario` (`null` quita el tope) de un tipo |
+| GET | `/cobro/reglas` | Sesion | Minutos de gracia, fraccion de cobro y cargo por boleto perdido |
+| PUT | `/cobro/reglas` | Administrador | Cambia esas reglas: `gracia_minutos` (0 a 120), `fraccion_minutos` (5, 10, 15, 20, 30 o 60) y `cargo_boleto_perdido` |
 | GET | `/slots` | Sesion | Los slots del parqueo |
 | GET | `/servicios` | Sesion | Servicios, filtrables por `estado` (`activo`/`finalizado`), `desde` y `hasta` |
 | GET | `/servicios/{id}` | Sesion | Un servicio con su pago, si lo tiene |
 | POST | `/servicios` | Sesion | Registra un ingreso: `placa`, `tipo_codigo` y `slot` |
 | PATCH | `/servicios/{id}` | Sesion | Corrige `placa` y `tipo_codigo` de un servicio activo |
-| POST | `/servicios/{id}/salida` | Sesion | Cierra el servicio y registra el pago en una sola transaccion |
+| GET | `/servicios/{id}/cobro` | Sesion | Lo que se cobraria si saliera ahora, sin cerrar el servicio. Acepta `?boleto_perdido=true` |
+| POST | `/servicios/{id}/salida` | Sesion | Cierra el servicio y registra el pago en una sola transaccion. Cuerpo opcional: `{"boleto_perdido": true}` |
 
 ### Cobro
 
-Al dar salida, la API toma la hora del servidor de base de datos, cobra cada fraccion de hora como hora completa (minimo una) con la tarifa vigente del tipo, y guarda el pago junto con el cierre del servicio en una sola transaccion. El navegador no envia horas ni montos. Cada ingreso, edicion y salida queda en `auditoria` con el usuario que la hizo.
+Al dar salida, la API toma la hora del servidor de base de datos y calcula el cobro con la tarifa del tipo y las reglas vigentes. Guarda el pago junto con el cierre del servicio en una sola transaccion. El navegador no envia horas ni montos.
+
+Las reglas, que el administrador cambia desde la aplicacion:
+
+- **Minutos de gracia:** si el vehiculo sale dentro de la gracia, el tiempo no se cobra. Pasada la gracia se cobra desde la entrada.
+- **Fraccion:** el tiempo se cobra por fracciones iniciadas de 5, 10, 15, 20, 30 o 60 minutos, al precio proporcional de la tarifa por hora, con un minimo de una fraccion. Cada minuto iniciado cuenta completo.
+- **Tope diario por tipo:** cada 24 horas de estancia cuestan como maximo el tope (o 24 horas de tarifa, si eso es menos); el tiempo que sobra se cobra normal, sin pasar del tope. El tope es mayor que 0; `null` significa sin tope.
+- **Boleto perdido:** un cargo fijo que se suma al total cuando el operador lo marca al dar salida. La gracia no lo perdona.
+
+Los valores iniciales (sin gracia, fraccion de 60 minutos, sin tope y sin cargo) cobran igual que antes: cada hora iniciada, minimo una. El calculo vive en la funcion `calcular_total` de la base de datos, que tambien vigila el `CHECK` de `pagos`, y cada pago guarda las reglas con que se cobro, asi que cambiar las reglas no altera cobros hechos. Cada ingreso, edicion, salida y cambio de reglas o tarifas queda en `auditoria` con el usuario que lo hizo y el valor anterior.
 
 Los conflictos (slot ocupado, placa ya estacionada, servicio ya cobrado) responden `409` con `detalle.motivo`; un prefijo de placa que no corresponde al tipo, un tipo inexistente o un slot inexistente responden `422`.
 
@@ -97,26 +110,34 @@ slotspot-mj/
 │   ├── seguridad.py            # Argon2id y tokens JWT
 │   ├── esquemas.py             # Modelos de entrada y salida
 │   ├── repositorio.py          # Consultas SQL de usuarios
-│   ├── parqueo.py              # Consultas SQL de servicios y pagos
+│   ├── parqueo.py              # Consultas SQL de servicios, cobros y pagos
+│   ├── cobro.py                # Reglas de cobro y tarifas
 │   ├── dependencias.py         # Sesion actual y control de rol
 │   ├── cli.py                  # Linea de comandos (crear-admin)
 │   └── routers/
 │       ├── auth.py             # /auth/login, /auth/yo y /auth/password
 │       ├── parqueo.py          # /tipos, /slots y /servicios
+│       ├── cobro.py            # /cobro/reglas y /tipos/{codigo}/tarifa
 │       └── usuarios.py         # /usuarios
 ├── db/
 │   ├── schema.sql              # Tablas, restricciones, indices y triggers
 │   ├── seed.sql                # Roles, tipos de vehiculo y 20 slots
 │   ├── probar.sh               # Crea una base temporal y ejecuta las pruebas
+│   ├── migraciones/            # Cambios del esquema para una base que ya existe
 │   └── tests/
-│       └── restricciones.sql   # 55 pruebas de las reglas del negocio
+│       ├── restricciones.sql   # Pruebas de las reglas del negocio y del cobro
+│       ├── permisos.sql        # Lo que puede y no puede hacer el rol de la API
+│       ├── esquema_v0.sql      # Esquema anterior a la primera migracion
+│       └── datos_v0.sql        # Pagos hechos con ese esquema
 ├── ops/
 │   ├── respaldar.sh            # Respaldo diario de PostgreSQL con retencion
 │   ├── restaurar.sh            # Restauracion desde un respaldo, con confirmacion
+│   ├── migrar.sh               # Aplica las migraciones pendientes
 │   ├── Caddyfile               # Servidor web: rutas, politica de seguridad y permiso de incrustacion
 │   ├── docker-compose.yml      # Compose de referencia con limites y rotacion de logs
 │   └── tests/
-│       └── probar_respaldos.sh # Prueba de respaldo y restauracion
+│       ├── probar_respaldos.sh # Prueba de respaldo y restauracion
+│       └── probar_migrar.sh    # Prueba de las migraciones sobre una base existente
 ├── docs/
 │   └── diagrama-er.md          # Diagrama entidad-relacion
 ├── tests/
@@ -125,6 +146,7 @@ slotspot-mj/
 │   ├── test_auth.py            # Inicio de sesion y sesion actual
 │   ├── test_usuarios.py        # Alta, validacion y lista de usuarios
 │   ├── test_parqueo.py         # Ingresos, ediciones, salidas, cobro y cambio de contrasena
+│   ├── test_cobro.py           # Reglas de cobro, tarifas, topes y boleto perdido
 │   ├── test_errores.py         # Formato de errores, CORS y documentacion
 │   ├── test_cli.py             # Comando crear-admin
 │   ├── test_caddyfile.py       # Politica de seguridad y rutas del Caddyfile
@@ -191,19 +213,21 @@ El esquema de PostgreSQL esta en `db/schema.sql` y el diagrama en [docs/diagrama
 |-------|-----------|
 | `roles` | `admin` y `operador` |
 | `usuarios` | Cuentas, con el hash de la contrasena y su rol |
-| `tipos_vehiculo` | Codigo, prefijo de placa y tarifa por hora |
+| `tipos_vehiculo` | Codigo, prefijo de placa, tarifa por hora y tope diario |
 | `slots` | Los 20 espacios del parqueo |
 | `servicios` | Cada ingreso de un vehiculo, activo o finalizado |
-| `pagos` | El cobro de un servicio finalizado |
+| `pagos` | El cobro de un servicio finalizado, con las reglas con que se calculo |
+| `configuracion_cobro` | Las reglas de cobro vigentes, en una sola fila |
+| `migraciones` | Las migraciones ya aplicadas |
 | `auditoria` | Bitacora de acciones, solo de altas |
 
-Las reglas del negocio las vigila la propia base de datos, no solo la aplicacion: una placa o un slot no pueden tener dos servicios activos, el formato y el prefijo de la placa se validan, la tarifa no puede ser negativa, un servicio finalizado no se modifica y el total de un pago debe ser horas por tarifa. La tabla completa esta en el diagrama.
+Las reglas del negocio las vigila la propia base de datos, no solo la aplicacion: una placa o un slot no pueden tener dos servicios activos, el formato y el prefijo de la placa se validan, la tarifa no puede ser negativa, un servicio finalizado no se modifica y el total de un pago debe coincidir con `calcular_total` para sus minutos y sus reglas. La tabla completa esta en el diagrama.
 
 `db/seed.sql` carga los datos iniciales y se puede repetir sin duplicar. **No crea ningun usuario**: la cuenta de administrador se creara desde la API con la contrasena cifrada.
 
 ### Probar el esquema
 
-`db/probar.sh` crea una base temporal, aplica `schema.sql` y `seed.sql`, ejecuta `db/tests/restricciones.sql` y borra la base al terminar. Usa las variables estandar de PostgreSQL:
+`db/probar.sh` crea una base temporal, aplica `schema.sql` y `seed.sql`, ejecuta `db/tests/restricciones.sql` y `db/tests/permisos.sql`, y borra la base al terminar. Tambien crea una base con el esquema anterior y pagos hechos, le aplica las migraciones y comprueba que queda igual que una base nueva y que los pagos conservan sus totales. Usa las variables estandar de PostgreSQL:
 
 ```bash
 export PGHOST=localhost PGUSER=postgres PGPASSWORD=su_contrasena
@@ -221,7 +245,17 @@ docker exec -i slotspot-db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d
 docker exec -i slotspot-db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed.sql
 ```
 
-`schema.sql` no es repetible: si las tablas ya existen, falla. Los cambios futuros se haran con migraciones.
+`schema.sql` no es repetible: si las tablas ya existen, falla. Una base creada con el ya tiene todas las migraciones registradas.
+
+### Migraciones
+
+Los cambios del esquema para una base que ya existe estan en `db/migraciones/`, numerados (`001_reglas_cobro.sql`). `ops/migrar.sh` aplica las pendientes en orden, cada una en su propia transaccion y con el usuario `POSTGRES_USER`, y las anota en la tabla `migraciones`. Si una falla, se deshace completa y el despliegue se detiene antes de tocar la API. Se puede repetir sin aplicar nada dos veces:
+
+```bash
+bash ops/migrar.sh
+```
+
+El despliegue lo ejecuta solo, antes de reconstruir la API. Usa `DB_CONTENEDOR` (por defecto `slotspot-db`) y `APP_DB_USER` (por defecto `slotspot_app`) para dar permisos al rol de la API sobre las tablas nuevas. Una migracion nueva tambien se refleja en `schema.sql`, y `db/probar.sh` falla si ambos no dejan la base igual. Mientras se construye la API nueva, la anterior sigue cobrando contra la base ya migrada; un trigger completa sus pagos con las reglas de antes, que son las mismas con que ella calcula.
 
 ## Operacion en el servidor
 
@@ -315,7 +349,7 @@ bash ops/crear_rol_app.sh
 echo "APP_DB_PASSWORD=$APP_DB_PASSWORD" >> ~/slotspot/.env
 ```
 
-La contrasena viaja por el entorno del contenedor y no por la linea de comandos. Despues hay que copiar el compose nuevo y ejecutar `docker compose up -d api`. Cuando el cambio de esquema necesite permisos de dueno (migraciones), se ejecutan con el usuario `POSTGRES_USER`, nunca con la API.
+La contrasena viaja por el entorno del contenedor y no por la linea de comandos. Despues hay que copiar el compose nuevo y ejecutar `docker compose up -d api`. Las migraciones se ejecutan con el usuario `POSTGRES_USER`, nunca con la API, y dan al rol los permisos de las tablas nuevas. Si se vuelve a ejecutar `crear_rol_app.sh`, conviene hacerlo despues de `ops/migrar.sh`, porque `roles.sql` ya nombra esas tablas.
 
 ### Inicios de sesion limitados
 
@@ -363,7 +397,8 @@ Los nombres estan en `.env.example`. Los valores reales viven en el archivo `.en
 Cada push a `main` despliega la API en el servidor propio mediante un runner self-hosted de GitHub Actions (etiqueta `slotspot`).
 
 1. El workflow copia el codigo a `~/slotspot/slotspot-mj` con `rsync`, excluyendo `.git`, `.env` y `.venv`.
-2. Ejecuta `~/slotspot/desplegar.sh api`, que reconstruye el servicio con Docker Compose y espera a que el healthcheck de `/salud` quede sano.
+2. Aplica las migraciones pendientes con `ops/migrar.sh`. Si alguna falla, el despliegue se detiene y la API anterior sigue funcionando.
+3. Ejecuta `~/slotspot/desplegar.sh api`, que reconstruye el servicio con Docker Compose y espera a que el healthcheck de `/salud` quede sano.
 
 El servidor ejecuta tres servicios: `db` (PostgreSQL con volumen), `api` (esta aplicacion) y `web` (Caddy, que sirve el frontend y envia `/api/*` a la API).
 
