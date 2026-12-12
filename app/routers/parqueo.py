@@ -1,14 +1,23 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 
 from app.dependencias import ConexionBD, UsuarioActual, get_usuario_actual
 from app.errores import NoEncontrado
-from app.esquemas import IngresoEntrada, ServicioCambio, ServicioSalida, SlotSalida, TipoSalida
+from app.esquemas import (
+    Cotizacion,
+    IngresoEntrada,
+    SalidaEntrada,
+    ServicioCambio,
+    ServicioSalida,
+    SlotSalida,
+    TipoSalida,
+)
 from app.parqueo import (
     actualizar_servicio,
     buscar_servicio,
+    cotizar_salida,
     listar_servicios,
     listar_slots,
     listar_tipos,
@@ -59,6 +68,17 @@ def editar(
     return actualizar_servicio(conexion, servicio_id, datos.placa, datos.tipo_codigo, usuario["id"])
 
 
+@router.get("/servicios/{servicio_id}/cobro", response_model=Cotizacion)
+def cobro(servicio_id: int, conexion: ConexionBD, boleto_perdido: bool = False) -> dict:
+    return cotizar_salida(conexion, servicio_id, boleto_perdido)
+
+
 @router.post("/servicios/{servicio_id}/salida", response_model=ServicioSalida)
-def salida(servicio_id: int, conexion: ConexionBD, usuario: UsuarioActual) -> dict:
-    return registrar_salida(conexion, servicio_id, usuario["id"])
+def salida(
+    servicio_id: int,
+    conexion: ConexionBD,
+    usuario: UsuarioActual,
+    datos: Annotated[SalidaEntrada | None, Body()] = None,
+) -> dict:
+    perdido = datos.boleto_perdido if datos else False
+    return registrar_salida(conexion, servicio_id, usuario["id"], perdido)

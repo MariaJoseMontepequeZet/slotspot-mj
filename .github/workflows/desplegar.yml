@@ -28,5 +28,9 @@ jobs:
             --exclude='.env' --exclude='.venv' --exclude='__pycache__' \
             ./ "$HOME/slotspot/slotspot-mj/"
 
+      # Antes de la API nueva, porque esa version ya usa las tablas y columnas nuevas.
+      - name: Aplicar las migraciones de la base de datos
+        run: bash "$HOME/slotspot/slotspot-mj/ops/migrar.sh"
+
       - name: Desplegar la API
         run: $HOME/slotspot/desplegar.sh api

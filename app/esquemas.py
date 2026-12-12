@@ -57,6 +57,7 @@ class TipoSalida(BaseModel):
     nombre: str
     prefijo_placa: str
     tarifa_hora: Decimal
+    tope_diario: Decimal | None
 
 
 class SlotSalida(BaseModel):
@@ -87,3 +88,40 @@ class ServicioSalida(BaseModel):
     horas: int | None
     tarifa_hora: Decimal | None
     total: Decimal | None
+    minutos: int | None
+    cargo_boleto_perdido: Decimal | None
+
+
+Monto = Annotated[Decimal, Field(ge=0, le=Decimal("99999.99"), max_digits=7, decimal_places=2)]
+# Un tope de cero dejaria el tipo gratis; para no tener tope se envia null.
+Tope = Annotated[Decimal, Field(gt=0, le=Decimal("99999.99"), max_digits=7, decimal_places=2)]
+
+
+class SalidaEntrada(BaseModel):
+    boleto_perdido: bool = False
+
+
+class Cotizacion(BaseModel):
+    minutos: int
+    horas: int
+    tarifa_hora: Decimal
+    gracia_minutos: int
+    fraccion_minutos: int
+    tope_diario: Decimal | None
+    cargo_boleto_perdido: Decimal
+    total: Decimal
+
+
+class ReglasCobro(BaseModel):
+    gracia_minutos: int = Field(ge=0, le=120)
+    fraccion_minutos: Literal[5, 10, 15, 20, 30, 60]
+    cargo_boleto_perdido: Monto
+
+
+class ReglasCobroSalida(ReglasCobro):
+    actualizado_en: datetime
+
+
+class TarifaEntrada(BaseModel):
+    tarifa_hora: Monto
+    tope_diario: Tope | None
