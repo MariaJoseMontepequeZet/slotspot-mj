@@ -5,10 +5,11 @@ cd "$(dirname "$0")"
 
 base="slotspot_prueba_$$"
 vieja="slotspot_prueba_mig_$$"
+sinrol="slotspot_prueba_sinrol_$$"
 rol="slotspot_app_prueba_$$"
 psql -v ON_ERROR_STOP=1 -q -d postgres -c "CREATE DATABASE ${base}"
 psql -v ON_ERROR_STOP=1 -q -d postgres -c "CREATE DATABASE ${vieja}"
-trap 'psql -q -d postgres -c "DROP DATABASE IF EXISTS ${base} WITH (FORCE)"; psql -q -d postgres -c "DROP DATABASE IF EXISTS ${vieja} WITH (FORCE)"; psql -q -d postgres -c "DROP ROLE IF EXISTS ${rol}"' EXIT
+trap 'psql -q -d postgres -c "DROP DATABASE IF EXISTS ${base} WITH (FORCE)"; psql -q -d postgres -c "DROP DATABASE IF EXISTS ${vieja} WITH (FORCE)"; psql -q -d postgres -c "DROP DATABASE IF EXISTS ${sinrol} WITH (FORCE)"; psql -q -d postgres -c "DROP ROLE IF EXISTS ${rol}"' EXIT
 
 psql -v ON_ERROR_STOP=1 -q -d "$base" -f schema.sql -f seed.sql
 psql -v ON_ERROR_STOP=1 -q -d "$base" -f tests/restricciones.sql
@@ -27,6 +28,14 @@ for archivo in migraciones/[0-9][0-9][0-9]_*.sql; do
     } | psql -1 -v ON_ERROR_STOP=1 -q -d "$vieja" -v "rol=${rol}"
 done
 echo "OK    las migraciones se aplican sobre una base con datos"
+
+# En un servidor donde la API todavia entra con el usuario dueno, el rol de la API no existe.
+psql -v ON_ERROR_STOP=1 -q -d postgres -c "CREATE DATABASE ${sinrol}"
+psql -v ON_ERROR_STOP=1 -q -d "$sinrol" -f tests/esquema_v0.sql -f seed.sql -f tests/datos_v0.sql
+for archivo in migraciones/[0-9][0-9][0-9]_*.sql; do
+    psql -1 -v ON_ERROR_STOP=1 -q -d "$sinrol" -v "rol=${rol}_no_existe" -f "$archivo"
+done
+echo "OK    las migraciones se aplican aunque el rol de la API no exista"
 
 estructura() {
     pg_dump --schema-only --no-owner --no-privileges "$1" \
