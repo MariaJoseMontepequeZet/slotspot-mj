@@ -255,7 +255,7 @@ Los cambios del esquema para una base que ya existe estan en `db/migraciones/`, 
 bash ops/migrar.sh
 ```
 
-El despliegue lo ejecuta solo, antes de reconstruir la API. Usa `DB_CONTENEDOR` (por defecto `slotspot-db`) y `APP_DB_USER` (por defecto `slotspot_app`) para dar permisos al rol de la API sobre las tablas nuevas. Una migracion nueva tambien se refleja en `schema.sql`, y `db/probar.sh` falla si ambos no dejan la base igual. Mientras se construye la API nueva, la anterior sigue cobrando contra la base ya migrada; un trigger completa sus pagos con las reglas de antes, que son las mismas con que ella calcula.
+El despliegue lo ejecuta solo, antes de reconstruir la API. Usa `DB_CONTENEDOR` (por defecto `slotspot-db`) y `APP_DB_USER` (por defecto `slotspot_app`) para dar permisos al rol de la API sobre las tablas nuevas; si ese rol todavia no existe (la API aun entra con el usuario dueno), el permiso se omite y lo da `crear_rol_app.sh` al crearlo. Una migracion nueva tambien se refleja en `schema.sql`, y `db/probar.sh` falla si ambos no dejan la base igual. Mientras se construye la API nueva, la anterior sigue cobrando contra la base ya migrada; un trigger completa sus pagos con las reglas de antes, que son las mismas con que ella calcula.
 
 ## Operacion en el servidor
 
