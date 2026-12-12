@@ -9,7 +9,7 @@ from app.db import crear_pool
 from app.dependencias import ConexionBD
 from app.errores import registrar_manejadores
 from app.limitador import LimitadorLogin
-from app.routers import auth, usuarios
+from app.routers import auth, parqueo, usuarios
 
 
 @asynccontextmanager
@@ -53,6 +53,7 @@ def create_app() -> FastAPI:
 
     app.include_router(auth.router)
     app.include_router(usuarios.router)
+    app.include_router(parqueo.router)
     return app
 
 

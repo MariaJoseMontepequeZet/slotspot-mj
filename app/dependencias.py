@@ -16,18 +16,24 @@ ConexionBD = Annotated[Connection, Depends(get_conexion)]
 Ajustes = Annotated[Settings, Depends(get_settings)]
 
 
-def get_usuario_actual(
+def get_usuario_id_token(
     credenciales: Annotated[HTTPAuthorizationCredentials | None, Depends(_esquema_bearer)],
-    conexion: ConexionBD,
     ajustes: Ajustes,
-) -> dict[str, Any]:
+) -> int:
+    """Valida el token sin tocar la base de datos y devuelve el id del usuario."""
     if credenciales is None:
         raise NoAutenticado("Falta el token de acceso.")
     contenido = decodificar_token(credenciales.credentials, ajustes)
     try:
-        usuario_id = int(contenido["sub"])
+        return int(contenido["sub"])
     except ValueError as error:
         raise TokenInvalido() from error
+
+
+UsuarioIdToken = Annotated[int, Depends(get_usuario_id_token)]
+
+
+def get_usuario_actual(usuario_id: UsuarioIdToken, conexion: ConexionBD) -> dict[str, Any]:
     usuario = buscar_por_id(conexion, usuario_id)
     if usuario is None or not usuario["activo"]:
         raise TokenInvalido("La sesión ya no es válida.")
