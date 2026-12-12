@@ -83,8 +83,8 @@ CALL public.debe_funcionar(
     $q$UPDATE servicios SET estado = 'finalizado', salida = now() WHERE placa = 'P-100AAA'$q$,
     'puede dar salida a un servicio');
 CALL public.debe_funcionar(
-    $q$INSERT INTO pagos (servicio_id, horas, tarifa_hora, total, registrado_por)
-       SELECT s.id, 1, 15.00, 15.00, s.registrado_por FROM servicios s WHERE s.placa = 'P-100AAA'$q$,
+    $q$INSERT INTO pagos (servicio_id, minutos, gracia_minutos, fraccion_minutos, horas, tarifa_hora, total, registrado_por)
+       SELECT s.id, 60, 0, 60, 1, 15.00, 15.00, s.registrado_por FROM servicios s WHERE s.placa = 'P-100AAA'$q$,
     'puede registrar un pago');
 CALL public.debe_funcionar(
     $q$INSERT INTO auditoria (usuario_id, accion, entidad) SELECT id, 'cobro', 'servicio' FROM usuarios LIMIT 1$q$,
@@ -92,6 +92,9 @@ CALL public.debe_funcionar(
 CALL public.debe_funcionar('SELECT count(*) FROM auditoria', 'puede leer la bitacora');
 CALL public.debe_funcionar($q$UPDATE tipos_vehiculo SET tarifa_hora = 16.00 WHERE codigo = 'AUT'$q$, 'puede cambiar una tarifa');
 CALL public.debe_funcionar('UPDATE slots SET activo = true WHERE numero = 3', 'puede actualizar un slot');
+CALL public.debe_funcionar('SELECT gracia_minutos FROM configuracion_cobro', 'puede leer las reglas de cobro');
+CALL public.debe_funcionar('UPDATE configuracion_cobro SET gracia_minutos = 10', 'puede cambiar las reglas de cobro');
+CALL public.debe_funcionar($q$UPDATE tipos_vehiculo SET tope_diario = 100.00 WHERE codigo = 'AUT'$q$, 'puede cambiar un tope diario');
 
 CALL public.debe_fallar('UPDATE auditoria SET accion = ''otra''', '42501', 'no puede modificar la bitacora');
 CALL public.debe_fallar('DELETE FROM auditoria', '42501', 'no puede borrar de la bitacora');
@@ -103,6 +106,9 @@ CALL public.debe_fallar('UPDATE pagos SET total = 0', '42501', 'no puede modific
 CALL public.debe_fallar('DELETE FROM tipos_vehiculo', '42501', 'no puede borrar tipos de vehiculo');
 CALL public.debe_fallar('INSERT INTO slots (numero) VALUES (99)', '42501', 'no puede crear slots');
 CALL public.debe_fallar('DELETE FROM slots', '42501', 'no puede borrar slots');
+CALL public.debe_fallar('DELETE FROM configuracion_cobro', '42501', 'no puede borrar las reglas de cobro');
+CALL public.debe_fallar('INSERT INTO configuracion_cobro (id) VALUES (1)', '42501', 'no puede crear otra fila de reglas');
+CALL public.debe_fallar('SELECT count(*) FROM migraciones', '42501', 'no puede leer el registro de migraciones');
 CALL public.debe_fallar('UPDATE roles SET nombre = ''admin''', '42501', 'no puede modificar roles');
 CALL public.debe_fallar('TRUNCATE usuarios', '42501', 'no puede vaciar usuarios');
 

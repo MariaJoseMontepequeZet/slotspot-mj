@@ -56,7 +56,7 @@ jobs:
 
       - name: Verificar la sintaxis de los scripts
         run: |
-          for script in db/probar.sh ops/respaldar.sh ops/restaurar.sh ops/tests/probar_respaldos.sh ops/crear_rol_app.sh ops/tests/probar_rol_app.sh; do
+          for script in db/probar.sh ops/respaldar.sh ops/restaurar.sh ops/tests/probar_respaldos.sh ops/crear_rol_app.sh ops/tests/probar_rol_app.sh ops/migrar.sh ops/tests/probar_migrar.sh; do
             bash -n "$script"
           done
 
@@ -89,6 +89,14 @@ jobs:
           timeout 90 bash -c 'until [ "$(docker logs slotspot-db 2>&1 | grep -c "init process complete")" -ge 1 ]; do sleep 1; done'
           timeout 60 bash -c 'until docker exec slotspot-db pg_isready -U slotspot -d slotspot; do sleep 1; done'
           bash ops/tests/probar_rol_app.sh
+          docker rm -f slotspot-db > /dev/null
+
+      - name: Probar las migraciones con Docker
+        run: |
+          docker run -d --name slotspot-db -e POSTGRES_DB=slotspot -e POSTGRES_USER=slotspot -e POSTGRES_PASSWORD=prueba postgres:16-alpine
+          timeout 90 bash -c 'until [ "$(docker logs slotspot-db 2>&1 | grep -c "init process complete")" -ge 1 ]; do sleep 1; done'
+          timeout 60 bash -c 'until docker exec slotspot-db pg_isready -U slotspot -d slotspot; do sleep 1; done'
+          bash ops/tests/probar_migrar.sh
           docker rm -f slotspot-db > /dev/null
 
       - name: Probar la imagen de la API con las restricciones del compose

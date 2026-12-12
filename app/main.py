@@ -9,7 +9,7 @@ from app.db import crear_pool
 from app.dependencias import ConexionBD
 from app.errores import registrar_manejadores
 from app.limitador import LimitadorLogin
-from app.routers import auth, parqueo, usuarios
+from app.routers import auth, cobro, parqueo, usuarios
 
 
 @asynccontextmanager
@@ -36,7 +36,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origenes_permitidos(),
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
     registrar_manejadores(app)
@@ -54,6 +54,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(usuarios.router)
     app.include_router(parqueo.router)
+    app.include_router(cobro.router)
     return app
 
 

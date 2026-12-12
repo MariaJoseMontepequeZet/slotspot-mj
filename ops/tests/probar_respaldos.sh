@@ -121,8 +121,10 @@ sql "DROP SCHEMA public CASCADE; CREATE SCHEMA public"
 esperar "base vaciada" "0" "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
 bash "$raiz/ops/restaurar.sh" "$archivo" --confirmar > /dev/null
 esperar "restauracion: vuelven los datos" "1,1,1,1,5,20" "$(conteos)"
-esperar "restauracion: vuelven las 7 tablas" "7" "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
-esperar "restauracion: vuelven los 5 triggers" "5" "$(sql "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal")"
+esperar "restauracion: vuelven las 9 tablas" "9" "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
+esperar "restauracion: vuelven los 6 triggers" "6" "$(sql "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal")"
+esperar "restauracion: vuelven las reglas de cobro" "1" "$(sql "SELECT count(*) FROM configuracion_cobro")"
+esperar "restauracion: vuelve el registro de migraciones" "001_reglas_cobro" "$(sql "SELECT string_agg(version, ',') FROM migraciones")"
 if sql "UPDATE servicios SET placa = 'P-999ZZZ'" > /dev/null 2>&1; then fallar "el servicio finalizado debe seguir protegido"; fi
 ok "restauracion: los triggers siguen protegiendo los datos"
 esperar "restauracion: la secuencia sigue despues del ultimo id" "2" "$(sql "INSERT INTO usuarios (nombre, email, password_hash, rol_id) SELECT 'Otro', 'otro@slotspotmj.com', 'hash', id FROM roles WHERE nombre = 'operador' RETURNING id")"
